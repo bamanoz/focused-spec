@@ -36,7 +36,11 @@ try {
       const matches = executedTests.filter(result => result.id === test.id)
       if (matches.length !== 1) throw new Error(`Vitest reported ${matches.length} results for ${test.fullName}`)
       const result = matches[0]!.result()
-      return { file: test.module.moduleId, ancestorTitles: [], title: test.fullName, status: result.state, failureMessages: (result.errors ?? []).map(error => error.stack || error.message) }
+      const failureMessages = (result.errors ?? []).map(error => {
+        if (!error.stack) return error.message
+        return error.stack.includes(error.message) ? error.stack : `${error.message}\n${error.stack}`
+      })
+      return { file: test.module.moduleId, ancestorTitles: [], title: test.fullName, status: result.state, failureMessages }
     })
     await writeFile(output, JSON.stringify({ testResults: [{ assertionResults }] }))
   }

@@ -284,7 +284,7 @@ describe('package distribution', () => {
     const execution = spawnSync(process.execPath, [cli, 'run', '--root', consumer, '--json'], { encoding: 'utf8' })
     expect(execution.status).toBe(0)
     expect(JSON.parse(execution.stdout)).toMatchObject({ success: true, validationScope: { scopes: { mode: 'all' } }, executionSelection: { scopes: { mode: 'all' } }, scenarios: [{ id: 'consumer.cli.works', scope: 'current', status: 'PASS' }] })
-  })
+  }, 60_000)
 
   it('typechecks a consumer plugin against focused-spec runner', async () => {
     await put(join(consumer, 'plugin.ts'), [

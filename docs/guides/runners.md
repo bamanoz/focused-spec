@@ -43,6 +43,8 @@ Duplicate full Vitest names within the same file are ambiguous; identical names 
 
 Vitest execution selects collected public task identities in one batch, not a regex over flattened titles. Results retain both file and test identity. Distinct hierarchy paths that flatten to the same spaced name do not execute each other's tests, and literal ` > ` text in a title remains literal. All official process helpers decode stdout and stderr as UTF-8 streams, preserving multibyte characters split across output chunks.
 
+Selected Vitest failures retain the framework's error message and available stack context within the existing 8,000-character diagnostic limit. A timeout therefore reports its cause even when Vitest provides a synthetic stack without the message. Test deadlines are owned by Vitest; increasing the runner host's `timeoutMs` does not extend an individual test's deadline.
+
 Vitest supports Node.js 22.16.0+ in both compiled-package and source-checkout execution. When its helper is TypeScript source, the runner enables Node's type stripping as needed; consumers do not need to set `NODE_OPTIONS` or add a runtime flag. Compiled installations execute the emitted JavaScript helper.
 
 ## Direct JS/TS scenarios

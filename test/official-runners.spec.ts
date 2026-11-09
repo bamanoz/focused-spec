@@ -136,6 +136,25 @@ describe('official framework runners', () => {
     await expect(access(join(root, 'unselected-ran'))).rejects.toThrow()
   }, 60_000)
 
+  it('retains the timeout cause and stack for a selected Vitest test', async () => {
+    const root = await temporaryRoot('focused-spec-vitest-timeout-')
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
+    await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
+    await writeFile(join(root, 'timeout.spec.ts'), [
+      "import { it } from 'vitest'",
+      "it('never settles', () => Promise.withResolvers().promise, 25)",
+    ].join('\n'))
+    const context = { projectRoot: root, cwd: root, runnerId: 'vitest', options: null, signal: new AbortController().signal }
+    const selector = 'timeout.spec.ts::never settles'
+    const resolution = await vitestRunner.resolve({ ...context, selectors: [selector] })
+    expect(resolution.errors).toEqual([])
+    const execution = await vitestRunner.run({ ...context, targets: resolution.targets })
+    expect(execution.results).toEqual([
+      { targetId: selector, status: 'fail', diagnostic: expect.stringMatching(/timed out/i) },
+    ])
+    expect(execution.results[0]!.diagnostic).toContain('timeout.spec.ts')
+  }, 60_000)
+
   it('reports exact pytest outcomes', async () => {
     const root = await temporaryRoot('focused-spec-official-pytest-')
     await writeFile(join(root, 'test_framework.py'), [

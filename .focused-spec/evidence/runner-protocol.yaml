@@ -115,6 +115,9 @@ scopes:
         - vitest::test/plugins.spec.ts::plugin architecture > resolves an import-only consumer package subpath
         - vitest::test/plugin-docs.spec.ts::plugin documentation CLI > reads configured plugins using consumer import conditions
         - vitest::test/plugin-docs.spec.ts::plugin documentation CLI > reads the declared document from a symlinked package
+    runner.official.vitest-timeout-diagnostic:
+      evidence:
+        - vitest::test/official-runners.spec.ts::official framework runners > retains the timeout cause and stack for a selected Vitest test
   repair-runner-process-lifecycle:
     runner.official.vitest:
       evidence:
