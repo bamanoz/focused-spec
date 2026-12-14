@@ -2,8 +2,9 @@ import { delimiter, join } from 'node:path'
 import type { AgentDriver, AgentRequest } from './types.ts'
 import { runProcess } from './process.ts'
 
-export function agentEnvironment(workspace: string): NodeJS.ProcessEnv {
-  return { ...process.env, PATH: `${join(workspace, 'node_modules', '.bin')}${delimiter}${process.env.PATH ?? ''}` }
+export function agentEnvironment(workspace: string, runtimeBin?: string): NodeJS.ProcessEnv {
+  const path = [join(workspace, 'node_modules', '.bin'), ...(runtimeBin === undefined ? [] : [runtimeBin]), process.env.PATH ?? '']
+  return { ...process.env, PATH: path.join(delimiter) }
 }
 
 export class OmpAgentDriver implements AgentDriver {
@@ -30,7 +31,7 @@ export class OmpAgentDriver implements AgentDriver {
     const result = await runProcess('omp', args, {
       cwd: request.workspace,
       timeoutMs: request.timeoutMs + 30_000,
-      env: agentEnvironment(request.workspace),
+      env: agentEnvironment(request.workspace, request.runtimeBin),
     })
     return {
       success: result.code === 0,

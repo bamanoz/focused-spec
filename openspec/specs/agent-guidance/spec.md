@@ -114,7 +114,6 @@ The CLI SHALL reject obsolete config/format APIs, unsupported REVISES and inline
 - **WHEN** a consumer validates config versions 1–4, Format API 1, REVISES, or inline ID/EVIDENCE without selecting the inline adapter
 - **THEN** the diagnostic advertises a local instruction command which returns the serving package's complete workflow despite the invalid configuration, API or authoring-format selection
 
-
 ### Requirement: Plugin-independent shared guidance
 Router/shared topics SHALL retain package-owned contracts and verification boundaries without plugin catalogs, dialects or framework procedures. They SHALL direct explicit installed plugin-doc requests with provenance; composing plugins SHALL document separate nested requests, not core discovery. The loader SHALL contain only activation/routing. Each operation response SHALL include its common router, requiring no extra workflow request.
 
@@ -134,3 +133,18 @@ Router/shared topics SHALL retain package-owned contracts and verification bound
 - **THEN** it receives the common router and complete operation guidance in that response and can follow their shared provenance and plugin-contract procedures without a separate router acquisition
 - **AND** Additional format or runner topic requests and selected plugin-document requests remain separate when the task requires those contracts
 
+### Requirement: Standalone focused-spec routing
+The focused-spec loader SHALL contain only focused-spec activation and routing. Host workflows, SDD frameworks, OpenSpec, AGENTS.md, and other general instruction systems MAY be composed by the consuming agent when present, but SHALL NOT be prerequisites for loading the focused-spec skill, obtaining focused-spec guidance, or running standalone native scenarios.
+
+<!-- focused-spec:id=guidance.plugins.standalone-router -->
+#### Scenario: Standalone loader does not require host instructions
+- **WHEN** an agent loads focused-spec in a project with no SDD framework, host workflow, AGENTS.md, or focused-spec project configuration
+- **THEN** the loader routes to the selected installed focused-spec CLI and the CLI returns complete package-owned guidance without requiring any general instruction file
+
+### Requirement: Standalone package guidance
+The CLI SHALL serve its package-owned guidance offline for all supported topics without requiring project configuration, plugins, network access, or host registration. Guidance SHALL describe host and SDD integration as optional composition, not activation prerequisites.
+
+<!-- focused-spec:id=guidance.delivery.standalone -->
+#### Scenario: Guidance works in a plain project
+- **WHEN** an offline consumer requests workflow or operation guidance from an installed CLI in an otherwise unconfigured project
+- **THEN** it receives usable focused-spec guidance and no setup or host-registration error

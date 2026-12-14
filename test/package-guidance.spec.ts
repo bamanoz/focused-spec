@@ -43,6 +43,41 @@ describe('package distribution', () => {
     }
   }, 300_000)
 
+  it('loads the shared skill and serves every guidance topic offline in a plain project', async () => {
+    const project = await createPackedConsumer('plain-standalone-guidance-')
+    try {
+      const init = initializeConsumer(project, 'agents')
+      expect(init.status, init.stderr).toBe(0)
+      await expectInstallerReadableSkill(project)
+      const loader = await readFile(join(project, '.agents/skills/focused-spec/SKILL.md'), 'utf8')
+      expect(loader).toMatch(/host instructions may be composed[^.]+never required/iu)
+      expect(loader).toContain('instructions --protocol 1 --topic workflow --json')
+      expect(loader).toBe(await readFile(join(project, 'node_modules/focused-spec/skills/focused-spec/SKILL.md'), 'utf8'))
+      const entriesBefore = (await readdir(project)).sort()
+      expect(entriesBefore).toEqual(['.agents', 'node_modules', 'package.json'])
+      await expect(stat(join(project, 'node_modules/@focused-spec'))).rejects.toMatchObject({ code: 'ENOENT' })
+      const packageRoot = join(project, 'node_modules/focused-spec')
+      const identity = packageIdentity(await readFile(join(packageRoot, 'package.json'), 'utf8'))
+      const router = await readFile(join(packageRoot, 'guidance/workflow.md'), 'utf8')
+      const operations = ['review', 'author-revise', 'upgrade', 'verify'] as const
+      for (const topic of ['workflow', 'integration', 'formats', 'runners', ...operations] as const) {
+        const guide = await readFile(join(packageRoot, 'guidance', topic + '.md'), 'utf8')
+        const content = operations.some(operation => operation === topic)
+          ? '## Workflow router\n\n' + router + '\n\n## ' + topic + ' guidance\n\n' + guide : guide
+        const result = spawnSync(process.execPath, [join(packageRoot, 'dist/cli.js'), 'instructions', '--protocol', '1', '--topic', topic, '--json'], {
+          cwd: project, encoding: 'utf8', env: { ...process.env, npm_config_offline: 'true', HTTPS_PROXY: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1' },
+        })
+        expect(result.status, result.stderr).toBe(0)
+        expect(result.stderr).toBe('')
+        expect(guide.trim()).not.toBe('')
+        expect(JSON.parse(result.stdout)).toEqual({ protocolVersion: 1, package: identity, topic, content })
+      }
+      expect((await readdir(project)).sort()).toEqual(entriesBefore)
+    } finally {
+      await rm(project, { recursive: true, force: true })
+    }
+  }, 300_000)
+
   it('serves complete runner guidance from the installed package', async () => {
     const guideConsumer = await createPackedConsumer('runner-guidance-')
     try {
@@ -66,7 +101,10 @@ describe('package distribution', () => {
       cwd: project, encoding: 'utf8', env: { ...process.env, npm_config_offline: 'true', HTTPS_PROXY: 'http://127.0.0.1:1', HTTP_PROXY: 'http://127.0.0.1:1' },
     })
     expect(result.status, result.stderr).toBe(0)
-    expect(JSON.parse(result.stdout).content).toBe(await readFile(join(project, 'node_modules/focused-spec/guidance/integration.md'), 'utf8'))
+    const { content } = JSON.parse(result.stdout)
+    expect(content).toBe(await readFile(join(project, 'node_modules/focused-spec/guidance/integration.md'), 'utf8'))
+    expect(content).toContain('After the human chooses: acquire contracts and integrate')
+    expect(content).toContain('If one option fits, explain why and ask for confirmation')
     await expect(stat(join(project, 'node_modules/@focused-spec'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readdir(project, { recursive: true })).toEqual(paths)
     expect(await Promise.all(paths.map(async path => [path, (await stat(join(project, path))).isFile() ? await readFile(join(project, path), 'utf8') : null]))).toEqual(before)

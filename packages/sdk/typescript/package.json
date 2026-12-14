@@ -1,6 +1,6 @@
 {
   "name": "@focused-spec/scenarios-typescript",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Typed executable Given/When/Expect scenarios without focused-spec",
   "repository": {
     "type": "git",

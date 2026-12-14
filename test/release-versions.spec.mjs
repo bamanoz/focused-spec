@@ -59,9 +59,9 @@ describe('release-versions', () => {
     const root = await temporaryRoot()
     const { status, report } = check(root)
     expect(status).toBe(0)
-    expect(report).toMatchObject({ version: '0.11.0', valid: true, go: { module: 'github.com/bamanoz/focused-spec/packages/sdk/go', expectedTag: 'packages/sdk/go/v0.11.0', versionField: false } })
-    expect(report.distributions.find(distribution => distribution.kind === 'python')).toMatchObject({ name: 'focused-spec-scenarios', version: '0.11.0' })
-    expect(report.distributions.find(distribution => distribution.kind === 'dotnet')).toMatchObject({ packageVersion: '0.11.0', name: 'FocusedSpec.Scenarios', targetFrameworks: ['net10.0', 'net8.0'] })
+    expect(report).toMatchObject({ version: '0.12.0', valid: true, go: { module: 'github.com/bamanoz/focused-spec/packages/sdk/go', expectedTag: 'packages/sdk/go/v0.12.0', versionField: false } })
+    expect(report.distributions.find(distribution => distribution.kind === 'python')).toMatchObject({ name: 'focused-spec-scenarios', version: '0.12.0' })
+    expect(report.distributions.find(distribution => distribution.kind === 'dotnet')).toMatchObject({ packageVersion: '0.12.0', name: 'FocusedSpec.Scenarios', targetFrameworks: ['net10.0', 'net8.0'] })
     const names = report.distributions.filter(distribution => distribution.kind === 'npm').map(distribution => distribution.name)
     expect(names.indexOf('@focused-spec/format-scenarios-python')).toBeLessThan(names.indexOf('@focused-spec/runner-scenarios-python'))
     expect(names.indexOf('@focused-spec/format-scenarios-dotnet')).toBeLessThan(names.indexOf('@focused-spec/runner-scenarios-dotnet'))
@@ -73,8 +73,8 @@ describe('release-versions', () => {
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     manifest.workspaces.push('packages/release-fixtures/*')
     await writeFile(manifestPath, JSON.stringify(manifest))
-    const first = { name: '@focused-spec/release-first', version: '0.11.0', dependencies: { '@focused-spec/release-second': '0.11.0' } }
-    const second = { name: '@focused-spec/release-second', version: '0.11.0', dependencies: { '@focused-spec/release-first': '0.11.0' } }
+    const first = { name: '@focused-spec/release-first', version: '0.12.0', dependencies: { '@focused-spec/release-second': '0.12.0' } }
+    const second = { name: '@focused-spec/release-second', version: '0.12.0', dependencies: { '@focused-spec/release-first': '0.12.0' } }
     for (const [directory, value] of [['first', first], ['second', second]]) {
       const path = join(root, 'packages/release-fixtures', directory, 'package.json')
       await mkdir(dirname(path), { recursive: true })
@@ -88,27 +88,27 @@ describe('release-versions', () => {
 
   it('reports npm manifest drift with the exact path and observed value', async () => {
     const root = await temporaryRoot()
-    await editText(root, 'packages/sdk/typescript/package.json', text => text.replace('"version": "0.11.0"', '"version": "9.8.7"'))
+    await editText(root, 'packages/sdk/typescript/package.json', text => text.replace('"version": "0.12.0"', '"version": "9.8.7"'))
     const { status, report } = check(root)
     expect(status).toBe(1)
-    expect(report.findings).toContain('packages/sdk/typescript/package.json: version 9.8.7 does not match 0.11.0')
+    expect(report.findings).toContain('packages/sdk/typescript/package.json: version 9.8.7 does not match 0.12.0')
   })
 
   it('compares only the Python project.version value', async () => {
     const root = await temporaryRoot()
-    await editText(root, 'packages/sdk/python/pyproject.toml', text => text.replace('version = "0.11.0"', 'version = "9.8.7"'))
+    await editText(root, 'packages/sdk/python/pyproject.toml', text => text.replace('version = "0.12.0"', 'version = "9.8.7"'))
     const { status, report } = check(root)
     expect(status).toBe(1)
-    expect(report.findings).toContain('packages/sdk/python/pyproject.toml: project.version 9.8.7 does not match 0.11.0')
+    expect(report.findings).toContain('packages/sdk/python/pyproject.toml: project.version 9.8.7 does not match 0.12.0')
   })
 
   it('checks effective .NET PackageVersion and distribution identity', async () => {
     const root = await temporaryRoot()
     const path = 'packages/sdk/dotnet/FocusedSpec.Scenarios/FocusedSpec.Scenarios.csproj'
-    await editText(root, path, text => text.replace('<Version>0.11.0</Version>', '<Version>0.11.0</Version>\n    <PackageVersion>9.8.7</PackageVersion>'))
+    await editText(root, path, text => text.replace('<Version>0.12.0</Version>', '<Version>0.12.0</Version>\n    <PackageVersion>9.8.7</PackageVersion>'))
     const { status, report } = check(root)
     expect(status).toBe(1)
-    expect(report.findings).toContain(`${path}: PackageVersion 9.8.7 does not match 0.11.0`)
+    expect(report.findings).toContain(`${path}: PackageVersion 9.8.7 does not match 0.12.0`)
     expect(report.distributions.find(distribution => distribution.kind === 'dotnet')).toMatchObject({ packageVersion: '9.8.7' })
   })
 
@@ -128,15 +128,15 @@ describe('release-versions', () => {
 
   it('finds stale staged public URLs and hardcoded .NET test-consumer versions', async () => {
     const root = await temporaryRoot()
-    await editText(root, 'scripts/stage-assets.mjs', text => text.replace('blob/v0.11.0/', 'blob/v9.8.7/'))
+    await editText(root, 'scripts/stage-assets.mjs', text => text.replace('blob/v0.12.0/', 'blob/v9.8.7/'))
     let result = check(root)
     expect(result.status).toBe(1)
-    expect(result.report.findings).toContain('scripts/stage-assets.mjs:7: release reference 9.8.7 does not match 0.11.0')
+    expect(result.report.findings).toContain('scripts/stage-assets.mjs:7: release reference 9.8.7 does not match 0.12.0')
 
-    await editText(root, 'scripts/stage-assets.mjs', text => text.replaceAll('v9.8.7/', 'v0.11.0/'))
-    await editText(root, 'test/dotnet-native-plugins.spec.ts', text => text.replace('FocusedSpec.Scenarios" Version="0.11.0"', 'FocusedSpec.Scenarios" Version="9.8.7"'))
+    await editText(root, 'scripts/stage-assets.mjs', text => text.replaceAll('v9.8.7/', 'v0.12.0/'))
+    await editText(root, 'test/dotnet-native-plugins.spec.ts', text => text.replace('FocusedSpec.Scenarios" Version="0.12.0"', 'FocusedSpec.Scenarios" Version="9.8.7"'))
     result = check(root)
     expect(result.status).toBe(1)
-    expect(result.report.findings).toContain('test/dotnet-native-plugins.spec.ts:121: release reference 9.8.7 does not match 0.11.0')
+    expect(result.report.findings).toContain('test/dotnet-native-plugins.spec.ts:121: release reference 9.8.7 does not match 0.12.0')
   })
 })

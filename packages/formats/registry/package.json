@@ -1,6 +1,6 @@
 {
   "name": "@focused-spec/format-registry",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Explicit YAML evidence registry format adapter for focused-spec",
   "repository": {
     "type": "git",
@@ -26,7 +26,7 @@
     "node": ">=22.16.0"
   },
   "peerDependencies": {
-    "focused-spec": "^0.11.0"
+    "focused-spec": "^0.12.0"
   },
   "dependencies": {
     "glob": "^13.0.6",

@@ -12,7 +12,7 @@ A thin driver prepares and invokes the real application and exposes its actual r
 
 Passing evidence means the selected tests executed and passed. It does not prove arbitrary prose, unenrolled requirements, another same-ID scope, or complete project coverage. An Actual event is not an equality assertion. Codec roundtrips protect serialization rather than application behavior or historical compatibility. Runner errors, missing targets, skips, unrelated failures, and green diagnostics are not behavioral proof.
 
-Before relying on runner selectors or format-owned references, acquire the selected contracts using the workflow's shared plugin-document procedure and explicit consuming-project root. Do not route back through an author/review/upgrade topic solely to learn that common procedure.
+If verification would require a first or reopened integration, follow the router’s `integration` decision boundary before setting it up or running it. An implementation or verification request does not replace a missing architecture decision. Before relying on runner selectors or format-owned references, acquire the selected contracts using the workflow's shared plugin-document procedure and explicit consuming-project root. Do not route back through an author/review/upgrade topic solely to learn that common procedure.
 
 ## Verify SDK-only scenarios
 

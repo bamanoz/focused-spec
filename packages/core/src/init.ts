@@ -14,7 +14,7 @@ Usage:
   focused-spec init [path] [--tools <IDs>] [--dry-run] [--json] [--replace] [--no-animation]
 
 Options:
-  --tools <IDs>     Comma-separated target IDs below; bypasses interactive selection
+  --tools <IDs>     Comma-separated target IDs or auto; bypasses interactive selection
   --dry-run         Preview all actions and conflicts without creating or modifying files
   --json            Print one action/error report; requires explicit --tools
   --replace         Replace divergent selected regular integration files; preserve neighboring files
@@ -23,7 +23,9 @@ Options:
 
 The path defaults to cwd and must be an existing directory; no ancestor discovery.
 OpenSpec 1.14.1 targets (50 canonical IDs):
-${Object.entries(targets).map(([id, target]) => `  ${id}  ${target.home ? '~/' : ''}${target.skill}${target.command === undefined ? ' (skills only)' : ` and ${target.command}`}\n    ${target.hint}`).join('\n')}
+${Object.entries(targets).map(([id, target]) => `  ${id}  ${target.home ? '~/' : ''}${target.skill}${target.command === undefined ? ' (skills only)' : ` and ${target.command}`}
+    ${target.hint}`).join('\n')}
+  auto  Detect existing project-local agent roots; otherwise use .agents/skills/focused-spec/SKILL.md
 
 Alias: windsurf -> devin, deduplicated before reporting; no .windsurf writes.
 Amp, Antigravity, Codex, GSD, Zed and agents share one .agents/skills loader.
@@ -56,24 +58,25 @@ interface InitReport {
   files: FileResult[]
   errors: { path?: string; message: string }[]
 }
-interface Options { path: string; tools?: Tool[]; dryRun: boolean; json: boolean; replace: boolean; noAnimation: boolean }
+interface Options { path: string; tools?: Selection[]; dryRun: boolean; json: boolean; replace: boolean; noAnimation: boolean }
 interface ExistingFile { content: Buffer; dev: number; ino: number }
 interface Destination { root: string; path: string; reportPath: string; asset: URL }
 interface PlannedFile { root: string; path: string; result: FileResult; content: Buffer; existing: ExistingFile | undefined }
+type Selection = Tool | 'auto'
 
-function toolIds(value: string): Tool[] {
-  const tools: Tool[] = []
+function toolIds(value: string): Selection[] {
+  const tools: Selection[] = []
   for (const part of value.split(',')) {
     const id = part.trim() === 'windsurf' ? 'devin' : part.trim()
-    if (!Object.hasOwn(targets, id)) throw argumentError(`unknown or empty init target ${JSON.stringify(id)}; choose an ID listed in init --help`, 'init')
-    if (!tools.includes(id as Tool)) tools.push(id as Tool)
+    if (id !== 'auto' && !Object.hasOwn(targets, id)) throw argumentError(`unknown or empty init target ${JSON.stringify(id)}; choose an ID listed in init --help`, 'init')
+    if (!tools.includes(id as Selection)) tools.push(id as Selection)
   }
   return tools
 }
 
 function parse(argumentsList: readonly string[]): Options {
   let path: string | undefined
-  let tools: Tool[] | undefined
+  let tools: Selection[] | undefined
   let dryRun = false
   let json = false
   let replace = false
@@ -121,6 +124,30 @@ async function inspect(root: string, path: string): Promise<ExistingFile | undef
     }
   }
   return undefined
+}
+async function pathExists(root: string, path: string): Promise<boolean> {
+  try { await lstat(join(root, path)); return true } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+async function resolveSelections(root: string, selections: readonly Selection[]): Promise<Tool[]> {
+  const resolved: Tool[] = []
+  for (const selection of selections) {
+    if (selection !== 'auto') {
+      if (!resolved.includes(selection)) resolved.push(selection)
+      continue
+    }
+    const detected: Tool[] = []
+    for (const id of Object.keys(targets) as Tool[]) {
+      if (targets[id].home || resolved.includes(id)) continue
+      if ((await Promise.all(targets[id].detection.map(path => pathExists(root, path)))).some(Boolean)) detected.push(id)
+    }
+    for (const id of detected) if (!resolved.includes(id)) resolved.push(id)
+    if (detected.length === 0 && !resolved.includes('agents')) resolved.push('agents')
+  }
+  return resolved
 }
 
 async function createParents(root: string, path: string): Promise<void> {
@@ -220,7 +247,7 @@ export async function initialize(argumentsList: readonly string[]): Promise<numb
   if (options.tools === undefined && (options.json || process.env.CI !== undefined || !process.stdin.isTTY || !process.stdout.isTTY)) {
     throw argumentError('noninteractive initialization requires explicit --tools', 'init')
   }
-  const report: InitReport = { root: null, tools: options.tools ?? [], dryRun: options.dryRun, files: [], errors: [] }
+  const report: InitReport = { root: null, tools: [], dryRun: options.dryRun, files: [], errors: [] }
   let terminal: InitTerminal | undefined
   let completedTerminal: InitTerminal | undefined
   try {
@@ -228,7 +255,9 @@ export async function initialize(argumentsList: readonly string[]): Promise<numb
     if (!(await stat(root)).isDirectory()) throw new Error('init root must be an existing directory')
     report.root = root
     if (options.tools === undefined) terminal = new InitTerminal()
-    report.tools = options.tools ?? await terminal!.pick(root, options.noAnimation)
+    report.tools = options.tools === undefined
+      ? await terminal!.pick(root, options.noAnimation)
+      : await resolveSelections(root, options.tools)
     const plan = await planInstallation(root, report, options.replace)
     if (terminal !== undefined) {
       const confirmed = await terminal.review(report)

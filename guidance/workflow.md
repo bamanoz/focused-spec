@@ -1,18 +1,18 @@
 # Focused Spec Workflow
 
-Covers executable scenarios, drivers and native SDD items. Keep one behavioral source: code-native Given/When/Expect or the host's requirement/acceptance item, never a focused-spec copy.
+This package owns executable scenario identity, evidence enrollment, drivers and verification. Keep one behavioral source: code-native Given/When/Expect or the host's requirement/acceptance item, never a focused-spec copy.
 
 ## Preserve the governing boundary
 
-Establish the outcome, canonical source, actual permissions, existing composition and operation before acting. Select the host workflow by artifact and operation; existing code/tests or wording-only edits do not imply planning-only permissions. Preserve host approval, read-only, planning, generated-source and lifecycle boundaries.
+Establish the outcome, canonical source, permissions and operation before acting. If a host workflow exists, compose with it and preserve its approval, read-only, planning, generated-source and lifecycle boundaries. Without one, focused-spec remains usable through package guidance; do not invent an SDD framework, OpenSpec proposal, AGENTS.md requirement, or general instruction dependency.
 
-Planning records intended identity, exact evidence/selectors, full owning paths and later work; it cannot configure or execute integration or edit tests, runners or product code. Approval must cover the complete native revision and auxiliary integration, not a wording-only substitute. Recommendation-only and installation-only requests stop at that deliverable. Respect explicit exclusions, retain deferred obligations and report incomplete synchronization. SDK-only scenarios need no host framework, focused configuration, CLI plugins or text companion.
+Planning records identity, exact evidence/selectors, owning paths and later work when the selected host phase is planning-only; it cannot configure or execute integration or edit tests, runners or product code. Approval covers the complete native revision and integration when required. Recommendation-only and installation-only requests stop there. SDK-only scenarios need no host framework, focused configuration, CLI plugins or text companion.
 
 ## Keep executable and project root distinct
 
 Use the loader's selected installed CLI (local, global or explicit path) for this step. After an upgrade, reacquire its workflow. Project-reading commands require `--root <project-root>`: dependencies resolve there, never from the CLI directory or a global/downloaded fallback. `instructions` reads package assets and accepts no `--root`.
 
-Guidance acquisition neither installs, writes, validates nor executes evidence, and grants no permissions.
+Guidance retrieval grants no permissions and performs no integration or verification.
 
 ## Acquire focused guidance
 
@@ -26,7 +26,7 @@ Route before acting:
 - `formats`: shared adapter selection, configuration, authoring and implementation obligations.
 - `runners`: shared runner selection, configuration, implementation, repair and parallelism obligations.
 
-Inspect manifest, lockfile, native suite and configuration. Preserve compatible established choices: repairing a selected dependency is not first composition. Without an established compatible choice, acquire `integration` before selecting/installing the first SDK or runner, even SDK-only. Missing focused configuration or an existing driver decides neither branch. Incompatible setups route to `upgrade`.
+Inspect manifest, lockfile, suite and configuration. Preserve compatible choices, including dependency repairs. Use `integration` before presenting options or acting on an explicit first or reopened choice (including SDK-only). If undecided, stop after asking, even if implementation was authorized. Choice grants no write permission. Incompatible setups route to `upgrade`.
 
 For `review`, `author-revise`, `upgrade`, or `verify`, request that operation from the same selected CLI as one standalone command:
 

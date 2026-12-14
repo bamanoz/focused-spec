@@ -4,8 +4,8 @@ import { join } from 'node:path'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const core = join(root, 'packages/core')
-const publicBase = 'https://github.com/bamanoz/focused-spec/blob/v0.11.0/'
-const publicTree = 'https://github.com/bamanoz/focused-spec/tree/v0.11.0/'
+const publicBase = 'https://github.com/bamanoz/focused-spec/blob/v0.12.0/'
+const publicTree = 'https://github.com/bamanoz/focused-spec/tree/v0.12.0/'
 
 for (const asset of ['skills', 'guidance']) {
   await rm(join(core, asset), { recursive: true, force: true })

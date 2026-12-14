@@ -1,0 +1,14 @@
+scopes:
+  current:
+    agent.discovery.auto-project:
+      evidence:
+        - vitest::test/cli-init.spec.ts::focused-spec CLI > auto installs the shared loader in an unconfigured project
+    agent.discovery.detect-existing-host:
+      evidence:
+        - vitest::test/cli-init.spec.ts::focused-spec CLI > auto detects project-local hosts and deduplicates shared destinations
+    agent.discovery.safe-preflight:
+      evidence:
+        - vitest::test/cli-init.spec.ts::focused-spec CLI > blocks automatic writes on divergent and unsafe destinations
+    agent.discovery.explicit-boundary:
+      evidence:
+        - vitest::test/cli-init.spec.ts::focused-spec CLI > does not add detected hosts to an explicit init target

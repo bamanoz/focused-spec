@@ -67,6 +67,15 @@ describe('focused-spec CLI', () => {
     expect(text.stdout).toContain(String(response.content))
     expect(text.stdout).toContain(metadata.version)
   })
+  it('serves standalone guidance without host registration', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'focused-guide-plain-project-'))
+    roots.push(root)
+    const result = spawnSync(process.execPath, [cli, 'instructions', '--protocol', '1', '--topic', 'workflow', '--json'], { cwd: root, encoding: 'utf8' })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stderr).toBe('')
+    expect(json(result.stdout)).toMatchObject({ protocolVersion: 1, package: { name: 'focused-spec' }, topic: 'workflow', content: expect.stringContaining('focused-spec') })
+    expect(await readdir(root)).toEqual([])
+  })
 
   it('serves focused guidance topics without project setup', async () => {
     const root = await mkdtemp(join(tmpdir(), 'focused-topics-offline-'))
@@ -158,6 +167,28 @@ describe('focused-spec CLI', () => {
     expect(result.status).toBe(1)
     expect(result.stdout).toBe('')
     expect(result.stderr).toMatch(/incomplete installed focused-spec package.*formats/iu)
+  })
+
+  it('serves the human composition choice boundary from the installed CLI', async () => {
+    const root = await emptyFixture()
+    await put(root, '.focused-spec/config.yaml', 'invalid: [')
+    const before = await snapshotTree(root)
+    const content = (topic: string): string => {
+      const response = spawnSync(process.execPath, [cli, 'instructions', '--protocol', '1', '--topic', topic, '--json'], {
+        cwd: root, encoding: 'utf8', env: { ...process.env, npm_config_offline: 'true', HTTPS_PROXY: 'http://127.0.0.1:1' },
+      })
+      expect(response.status, response.stderr).toBe(0)
+      return String(json(response.stdout).content)
+    }
+    expect(content('workflow')).toMatch(/stop after asking, even if implementation was authorized/u)
+    expect(content('author-revise')).toContain('stop authoring here')
+    expect(content('verify')).toContain('does not replace a missing architecture decision')
+    const guide = content('integration')
+    for (const phrase of ['all known suitable and materially different options', 'in the user\'s language',
+      'If one option fits, explain why and ask for confirmation', 'If none fits, report the precise blocker',
+      'does not default to scenarios in code', 'needs no repeat question', 'do not list duplicates, package names',
+      'After the human chooses: acquire contracts and integrate']) expect(guide).toContain(phrase)
+    expect(await snapshotTree(root)).toBe(before)
   })
 
   it('rejects missing or empty integration guidance without fallback', async () => {

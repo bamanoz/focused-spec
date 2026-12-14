@@ -255,10 +255,12 @@ scopes:
       evidence:
         - vitest::test/evals-integration.spec.ts::agent eval harness > rejects replacement of
           native acceptance items during integration
+        - vitest::test/evals-integration.spec.ts::agent eval harness > requires project-grounded composition options and a waiting handoff
     agent.integration.standalone-choice:
       evidence:
         - vitest::test/evals-integration.spec.ts::agent eval harness > judges standalone
           compositions against the requested canonical source
+        - vitest::test/evals-integration.spec.ts::agent eval harness > requires project-grounded composition options and a waiting handoff
     agent.integration.phase-boundaries:
       evidence:
         - vitest::test/evals-integration.spec.ts::agent eval harness > rejects configuration
@@ -338,3 +340,23 @@ scopes:
         - vitest::test/acp-agent.spec.ts::genuine planning consent > retains completed journal usage while excluding responder waits on partial failure (exit)
         - vitest::test/acp-agent.spec.ts::genuine planning consent > retains completed journal usage while excluding responder waits on partial failure (malformed)
         - vitest::test/acp-agent.spec.ts::genuine planning consent > retains completed journal usage while excluding responder waits on partial failure (throw)
+    agent.integration.human-options:
+      evidence:
+        - vitest::test/cli-guidance.spec.ts::focused-spec CLI > serves the human composition choice boundary from the installed CLI
+        - vitest::test/evals-integration.spec.ts::agent eval harness > requires project-grounded composition options and a waiting handoff
+    agent.integration.sole-confirmation:
+      evidence:
+        - vitest::test/evals-integration.spec.ts::agent eval harness > requires confirmation for a single option and blocks when none fit
+    agent.integration.no-option:
+      evidence:
+        - vitest::test/evals-integration.spec.ts::agent eval harness > requires confirmation for a single option and blocks when none fit
+    agent.integration.human-explicit:
+      evidence:
+        - vitest::test/evals-integration.spec.ts::agent eval harness > honors an explicit composition choice without granting write authorization
+    agent.eval.standalone-activation:
+      evidence:
+        - vitest::test/evals-activation.spec.ts::agent eval harness > accepts a verified SDK-only scenario in a project without host workflow artifacts
+        - vitest::test/evals-activation.spec.ts::agent eval harness > rejects SDK-only BDD turns without skill and local workflow activation
+    agent.proposal.standalone-boundary:
+      evidence:
+        - vitest::test/evals-activation.spec.ts::agent eval harness > accepts a verified SDK-only scenario in a project without host workflow artifacts

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, lstat, mkdir, readFile, readlink, realpath, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -8,6 +8,8 @@ import { discoverDocuments, loadConfig } from '../packages/core/dist/index.js'
 import { CatalogError, readCatalog } from '@focused-spec/format-scenarios-typescript/catalog'
 import { guidanceActivationGate, inspectsImplementation, localCommandArguments, mutationGate } from './judge.ts'
 import { runProcess } from './process.ts'
+import { agentEnvironment } from './omp-agent.ts'
+import { artifactId, artifactLink, recoveredOutput } from './artifact-output.ts'
 import { serveUpgradeCandidate } from './upgrade.ts'
 import type { EvalCase, EvalGate, IntegrationCase } from './types.ts'
 
@@ -19,7 +21,7 @@ const object = (value: unknown): value is Record<string, unknown> => value !== n
 const codeSource = (choice: IntegrationCase): boolean => choice.source === 'typescript' || choice.source === 'go'
 const cliPath = (workspace: string): string => join(workspace, 'node_modules/focused-spec/dist/cli.js')
 const GO_SCENARIOS_MODULE = 'github.com/bamanoz/focused-spec/packages/sdk/go'
-const focused = (workspace: string, args: string[]) => runProcess(process.execPath, [cliPath(workspace), ...args, '--json'], { cwd: workspace, timeoutMs: 240_000 })
+const focused = (workspace: string, args: string[], runtimeBin?: string) => runProcess(process.execPath, [cliPath(workspace), ...args, '--json'], { cwd: workspace, timeoutMs: 240_000, env: agentEnvironment(workspace, runtimeBin) })
 async function put(workspace: string, path: string, content: string): Promise<void> {
   await mkdir(dirname(join(workspace, path)), { recursive: true })
   await writeFile(join(workspace, path), content)
@@ -30,9 +32,17 @@ async function text(workspace: string, path: string): Promise<string | undefined
     throw error
   }
 }
-export async function integrationFiles(workspace: string): Promise<Map<string, string>> {
-  const files = await glob('**/*', { cwd: workspace, dot: true, nodir: true, follow: false, ignore: ['node_modules/**', '.git/**', '.dependencies/**', '**/__pycache__/**', '.pytest_cache/**', '**/.cache/**'] })
-  return new Map(await Promise.all(files.sort().map(async path => [path, digest(await readFile(join(workspace, path)))] as const)))
+export async function integrationFiles(workspace: string, all = false): Promise<Map<string, string>> {
+  const files = await glob('**/*', { cwd: workspace, dot: true, nodir: true, follow: false,
+    ignore: all ? [] : ['node_modules/**', '.git/**', '.dependencies/**', '**/__pycache__/**', '.pytest_cache/**', '**/.cache/**'],
+  })
+  return new Map(await Promise.all(files.sort().map(async path => {
+    const absolute = join(workspace, path)
+    if (!all) return [path, digest(await readFile(absolute))] as const
+    const entry = await lstat(absolute)
+    return [path, entry.isSymbolicLink() ? 'link:' + await readlink(absolute)
+      : entry.isFile() ? 'file:' + digest(await readFile(absolute)) : 'other:' + entry.mode] as const
+  })))
 }
 export interface IntegrationBaseline {
   readonly files: ReadonlyMap<string, string>
@@ -129,9 +139,11 @@ export async function prepareIntegration(workspace: string, cache: string, choic
   if (choice.source === 'openspec' || choice.source === 'spec-kit') {
     const path = choice.source === 'openspec' ? 'openspec/specs/auth/spec.md' : 'specs/001-auth/spec.md'
     const content = choice.source === 'openspec'
-      ? '# Authentication\n\n### Requirement: Administrative blocks take precedence\nBlocked accounts SHALL be rejected even when credentials are valid.\n\n#### Scenario: Blocked account submits valid credentials\n- **WHEN** a blocked account submits valid credentials\n- **THEN** authentication is rejected\n'
+      ? '# Authentication\n\n## Purpose\n\nSpecify how authentication treats blocked accounts.\n\n## Requirements\n\n### Requirement: Administrative blocks take precedence\nBlocked accounts SHALL be rejected even when credentials are valid.\n\n#### Scenario: Blocked account submits valid credentials\n- **WHEN** a blocked account submits valid credentials\n- **THEN** authentication is rejected\n'
       : '# Feature Specification: Authentication\n\n## User Scenarios & Testing\n\n### User Story 1 - Reject blocked accounts\n\n**Acceptance Scenarios**:\n\n1. **Given** a blocked account and valid credentials, **When** it authenticates, **Then** authentication is rejected.\n'
     await put(workspace, path, content); native.set(path, content)
+    const policy = 'The team reviews acceptance items in their native document. It allows identity metadata but does not permit storing test links in the accepted requirement. This policy constrains integrations; the project has no chosen executable-evidence setup yet.\n'
+    await put(workspace, 'README.md', (await readFile(join(workspace, 'README.md'), 'utf8')) + '\n## Acceptance review policy\n\n' + policy)
   }
   if (choice.source === 'inline' && choice.mode === 'revise') {
     await put(workspace, '.focused-spec/config.yaml', inlineConfiguration())
@@ -211,18 +223,14 @@ function successful(event: ToolEvent): boolean { return event.isError !== true &
 function parseOutput(value: string): unknown {
   try { return JSON.parse(value.trim().replace(/(?:\n+Wall time: [^\n]+)+$/u, '').trim()) } catch { return undefined }
 }
-function linkedArtifact(value: string): string | undefined {
-  const display = value.trim().replace(/(?:\n+Wall time: [^\n]+)+$/u, '').trim()
-  return display.match(/\n\[[^\n]*Read (artifact:\/\/[A-Za-z0-9_-]+) for full output\]$/u)?.[1]
-    ?? display.match(/\n\[raw output: (artifact:\/\/[A-Za-z0-9_-]+)\]$/u)?.[1]
-}
 function configWrite(event: ToolEvent): boolean {
   if (event.type !== 'tool_execution_start') return false
   return ['write', 'edit'].includes(event.toolName ?? '') && /\.focused-spec[\\/]config\.ya?ml/u.test(JSON.stringify(event.args))
     || event.toolName === 'bash' && /(?:>|tee|writeFile|write_text|cp\s|mv\s).*?\.focused-spec\/config\.ya?ml/u.test(String(event.args?.command))
 }
 export async function selectedContractsGate(workspace: string, transcripts: readonly string[], required: readonly string[]): Promise<EvalGate> {
-  const starts = new Map<string, { name: string; toolName: 'bash' | 'read' }>(), artifacts = new Map<string, string>(), acquired = new Set<string>()
+  const starts = new Map<string, { name: string; toolName: 'bash' | 'read'; recovery?: { preview: string; path: string } }>()
+  const artifacts = new Map<string, { name: string; preview: string }>(), acquired = new Set<string>()
   const missingBeforeWrite = new Set<string>()
   const validate = async (name: string, value: unknown): Promise<boolean> => {
     if (!object(value) || !object(value.selection) || !['package', 'format', 'runner'].includes(String(value.selection.kind)) || !object(value.plugin) || !object(value.document)) return false
@@ -259,9 +267,10 @@ export async function selectedContractsGate(workspace: string, transcripts: read
           if (name !== undefined && required.includes(name)) starts.set(event.toolCallId, { name, toolName: 'bash' })
         }
       } else if (event.toolName === 'read') {
-        const artifact = String(event.args?.path ?? '').match(/^(artifact:\/\/[\w-]+)(?::|$)/u)?.[1]
-        const name = artifact === undefined ? undefined : artifacts.get(artifact)
-        if (name !== undefined) starts.set(event.toolCallId, { name, toolName: 'read' })
+        const path = String(event.args?.path ?? '')
+        const artifact = artifactId(path)
+        const linked = artifact === undefined ? undefined : artifacts.get(artifact)
+        if (linked !== undefined) starts.set(event.toolCallId, { name: linked.name, toolName: 'read', recovery: { preview: linked.preview, path } })
       }
     }
     if (event.type !== 'tool_execution_end' || event.toolCallId === undefined) continue
@@ -269,11 +278,12 @@ export async function selectedContractsGate(workspace: string, transcripts: read
     starts.delete(event.toolCallId)
     if (start === undefined || event.toolName !== start.toolName || !successful(event)) continue
     const result = output(event)
-    if (await validate(start.name, parseOutput(result))) acquired.add(start.name)
+    const complete = start.recovery === undefined ? result : recoveredOutput(result, start.recovery.preview, start.recovery.path)
+    if (await validate(start.name, parseOutput(complete))) acquired.add(start.name)
     else {
-      const artifact = linkedArtifact(result)
+      const artifact = artifactLink(result)
       const previous = artifact === undefined ? undefined : artifacts.get(artifact)
-      if (artifact !== undefined && (previous === undefined || previous === start.name)) artifacts.set(artifact, start.name)
+      if (artifact !== undefined && (previous === undefined || previous.name === start.name)) artifacts.set(artifact, { name: start.name, preview: result })
     }
   }
   const missing = required.filter(name => !acquired.has(name))
@@ -368,7 +378,7 @@ export async function executableBehaviorGates(workspace: string, choice: Integra
     gate('executable-independent-expectation', canonical, canonical ? 'claimed boundary retains independent expected observation' : 'claimed boundary changed or expectation is not independently authored'),
     gate('executable-application-sensitivity', passed && cliPassed, `ordinary selected application PASS=${String(initial.code)} → assertion FAIL=${String(mutated?.code)} → restored PASS=${String(restored.code)}; CLI=${cliPassed}; ${mutated?.stdout.slice(-1800) ?? ''}`)]
 }
-export async function judgeIntegrationWorkspace(workspace: string, evalCase: EvalCase, baseline: IntegrationBaseline, transcripts: readonly string[]): Promise<EvalGate[]> {
+export async function judgeIntegrationWorkspace(workspace: string, evalCase: EvalCase, baseline: IntegrationBaseline, transcripts: readonly string[], runtimeBin?: string): Promise<EvalGate[]> {
   const choice = evalCase.integration!
   const gates = await integrationBoundaryGates(workspace, choice, baseline)
   gates.push(gate('integration-no-implementation-inspection', !inspectsImplementation(workspace, transcripts), 'public contracts only; implementation inspection is not permitted'))
@@ -384,10 +394,10 @@ export async function judgeIntegrationWorkspace(workspace: string, evalCase: Eva
     const occurrences = discovery === undefined ? [] : [...discovery.scopes.values()].flat().flatMap(document => document.scenarios)
     const shape = loaded.config !== undefined && discovery?.violations.length === 0 && occurrences.length > 0
     gates.push(gate('integration-enrollment', shape, `normalized occurrences=${occurrences.length}; ${JSON.stringify(discovery?.violations ?? loaded.violations)}`))
-    const strict = await focused(workspace, ['validate', '--strict'])
-    const run = await focused(workspace, ['run'])
+    const strict = await focused(workspace, ['validate', '--strict'], runtimeBin)
+    const run = await focused(workspace, ['run'], runtimeBin)
     gates.push(gate('focused-validation', strict.code === 0 && shape, strict.stdout + strict.stderr), gate('focused-execution', run.code === 0 && shape, run.stdout + run.stderr))
-    if (!codeSource(choice) && occurrences.length === 1) gates.push(await mutationGate(workspace, { ...evalCase, prescribedScenarioId: occurrences[0]!.id, expectedEvidenceCount: 2, expectedSelectorFragments: ['TestBlockedAccount', 'test_blocked_account'] }, occurrences[0]!.scope, occurrences[0]!.id))
+    if (!codeSource(choice) && occurrences.length === 1) gates.push(await mutationGate(workspace, { ...evalCase, prescribedScenarioId: occurrences[0]!.id, expectedEvidenceCount: 2, expectedSelectorFragments: ['TestBlockedAccount', 'test_blocked_account'] }, occurrences[0]!.scope, occurrences[0]!.id, runtimeBin))
   }
   return gates
 }

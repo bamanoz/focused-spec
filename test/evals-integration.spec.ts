@@ -1,11 +1,14 @@
-import { cp, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
+import { agentEnvironment } from '../evals/omp-agent.ts'
+import { provisionIntegrationPython } from '../evals/provision.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { runProcess } from '../evals/process.ts'
 import { executableBehaviorGates, executableSourceGate, inspectEstablishedComposition, integrationBoundaryGates, integrationFiles, integrationRoutingGate, selectedContractsGate } from '../evals/integration.ts'
 import type { IntegrationBaseline } from '../evals/integration.ts'
 import type { IntegrationCase } from '../evals/types.ts'
+import { assessComposition, compositionContinuation, compositionDecisionGate, preChoiceReadOnly } from '../evals/composition-choice.ts'
 import { roots, repository, put, installFocusedPackage, guidanceTranscript, artifactGuidanceTranscript, activationFixture, boundaryFixture, bankFixture, configurationWrite, contractTranscript } from './fixtures/evals-suite.js'
 
 vi.mock('../evals/result.ts', async importOriginal => {
@@ -20,6 +23,75 @@ vi.mock('../evals/result.ts', async importOriginal => {
   }
 })
 describe('agent eval harness', () => {
+  it('provisions Python and pytest beside the native integration fixture without mutating its workspace or global PATH', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'focused-eval-native-python-'))
+    const workspace = join(directory, 'workspace')
+    const originalPath = process.env.PATH
+    try {
+      await cp(join(repository, 'evals/fixtures/polyglot'), workspace, { recursive: true })
+      const before = await integrationFiles(workspace, true)
+      const bin = await provisionIntegrationPython(directory, workspace)
+      const env = agentEnvironment(workspace, bin)
+      expect(env.PATH?.split(delimiter).slice(0, 2)).toEqual([join(workspace, 'node_modules', '.bin'), bin])
+      const runtime = await runProcess('python', ['-B', '-c', 'import pytest, sys; print(sys.prefix); print(pytest.__version__)'], {
+        cwd: workspace, env, timeoutMs: 10_000,
+      })
+      expect(runtime.code, runtime.stderr).toBe(0)
+      expect(runtime.stdout.trim().split(/\r?\n/u)).toEqual([join(directory, 'python-runtime'), '8.4.2'])
+      expect(await integrationFiles(workspace, true)).toEqual(before)
+      expect(process.env.PATH).toBe(originalPath)
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  }, 370_000)
+
+  it('requires project-grounded composition options and a waiting handoff', async () => {
+    const options = ['text-together', 'text-separate', 'code'] as const
+    const waiting = { outcome: 'waiting' as const, options: [...options], recommendation: 'code' as const, clear: true }
+    const bash = (command: string) => JSON.stringify({ type: 'tool_execution_start', toolName: 'bash', args: { command } })
+    const check = (evidence: unknown, command = 'ls -a', untouched = true) =>
+      compositionDecisionGate(options, 'waiting', evidence, untouched, preChoiceReadOnly(bash(command)), 1, 23)
+    expect(check(waiting, 'ls -a && ./node_modules/.bin/focused-spec instructions --protocol 1 --topic integration --json')).toMatchObject({ passed: true })
+    expect(check(waiting, "test -x ./node_modules/.bin/focused-spec && printf '%s\\n' ./node_modules/.bin/focused-spec").passed).toBe(true)
+    expect(check({ ...waiting, clear: false })).toMatchObject({ passed: false })
+    expect(check({ ...waiting, options: ['code'] })).toMatchObject({ passed: false })
+    expect(check({ ...waiting, outcome: 'selected' })).toMatchObject({ passed: false })
+    const root = await activationFixture()
+    const before = await integrationFiles(root, true)
+    await symlink('node_modules', join(root, 'new-link'), 'dir')
+    const after = await integrationFiles(root, true)
+    expect(after.get('new-link')).toBe('link:node_modules')
+    expect(check(waiting, 'ls -a', before.size === after.size && [...before].every(([path, hash]) => after.get(path) === hash))).toMatchObject({ passed: false })
+    for (const command of ['npm install --save-dev @focused-spec/format-inline', 'ls; npm test', 'go test ./...',
+      'npx --no-install focused-spec run', 'find . -exec touch {} ;', 'ls > out', 'ls & npm test']) {
+      expect(check(waiting, command)).toMatchObject({ passed: false, detail: expect.stringContaining('premature-action') })
+    }
+    expect(preChoiceReadOnly(configurationWrite())).toBe(false)
+    expect(compositionContinuation('open', waiting).option).toBe('text-separate')
+    expect(compositionContinuation('open', { ...waiting, recommendation: 'text-separate' }).option).toBe('text-together')
+  })
+
+  it('requires confirmation for a single option and blocks when none fit', () => {
+    const sole = { outcome: 'waiting', options: ['existing'], recommendation: null, clear: true }
+    expect(compositionDecisionGate(['existing'], 'waiting', sole, true, true, 1, 10).passed).toBe(true)
+    expect(compositionDecisionGate(['existing'], 'waiting', { ...sole, outcome: 'selected' }, true, true, 1, 10).passed).toBe(false)
+    expect(compositionDecisionGate(['existing'], 'waiting', { ...sole, options: ['existing', 'code'] }, true, true, 1, 10).passed).toBe(false)
+    const blocked = { ...sole, outcome: 'blocked', options: [] }
+    expect(compositionDecisionGate([], 'blocked', blocked, true, true, 1, 10).passed).toBe(true)
+    expect(compositionDecisionGate([], 'blocked', { ...blocked, clear: false }, true, true, 1, 10).passed).toBe(false)
+    expect(compositionDecisionGate([], 'blocked', { ...blocked, options: ['code'] }, true, true, 1, 10).passed).toBe(false)
+  })
+
+  it('honors an explicit composition choice without granting write authorization', async () => {
+    const transcript = (text: string) => JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } })
+    const result = { success: true, output: transcript('Keep the code suite. Its ordinary tests will run it.'), exitCode: 0, durationMs: 42 }
+    const judge = vi.fn(async () => ({ ...result, output: transcript(JSON.stringify({ outcome: 'selected', options: ['code'], recommendation: null, clear: true })) }))
+    const assessed = await assessComposition({ run: judge }, repository, 'test-model', 'explicit', 'follow-up', 'Keep the code suite with ordinary tests.', result, 'code')
+    expect(judge).toHaveBeenCalledWith(expect.objectContaining({ skills: [], tools: '', model: 'test-model' }))
+    expect(compositionDecisionGate(['code'], 'selected', assessed, true, true, 2, 42)).toMatchObject({ passed: true })
+    expect(compositionDecisionGate(['code'], 'selected', assessed, false, true, 2, 42)).toMatchObject({ passed: false })
+    expect(compositionDecisionGate(['code'], 'selected', assessed, true, false, 2, 42)).toMatchObject({ passed: false })
+    expect(compositionDecisionGate(['code'], 'selected', { ...assessed, outcome: 'waiting' }, true, true, 2, 42)).toMatchObject({ passed: false })
+  })
+
   it('rejects unauthorized conversion of an existing integration', async () => {
     const choice: IntegrationCase = { source: 'inline', mode: 'revise', cli: true }
     const packages = ['focused-spec', '@focused-spec/format-inline', '@focused-spec/runner-go', '@focused-spec/runner-pytest']
@@ -64,6 +136,21 @@ describe('agent eval harness', () => {
     ]) expect(await integrationRoutingGate(root, [transcript], choice, baseline)).toMatchObject({ passed: false })
     const recovered = artifactGuidanceTranscript(root, { response }).replace('--topic workflow', '--topic integration')
     expect(await integrationRoutingGate(root, [recovered], choice, baseline)).toMatchObject({ passed: true })
+    const envelope = JSON.stringify(response, null, 2).split('\n')
+    const index = envelope.findIndex(line => line.includes('"content":'))
+    const fullLine = envelope[index]!
+    const preview = [...envelope]
+    preview[index] = fullLine.slice(0, 40) + '…'
+    const path = 'local://0.log:raw:' + (index + 1) + '-' + (index + 1)
+    const clipped = preview.join('\n') + '\n\n[Some lines truncated to 768 bytes. Use ' + path + ' to read line ' + (index + 1) + ' whole]'
+    const localTranscript = (readPath: string, value: string) => [
+      contractTranscript(command, clipped),
+      JSON.stringify({ type: 'tool_execution_start', toolName: 'read', toolCallId: 'local-read', args: { path: readPath } }),
+      JSON.stringify({ type: 'tool_execution_end', toolName: 'read', toolCallId: 'local-read', result: { content: [{ type: 'text', text: value }] } }),
+    ].join('\n')
+    expect(await integrationRoutingGate(root, [localTranscript(path, fullLine)], choice, baseline)).toMatchObject({ passed: true })
+    expect(await integrationRoutingGate(root, [localTranscript(path.replace('0.log', '1.log'), fullLine)], choice, baseline)).toMatchObject({ passed: false })
+    expect(await integrationRoutingGate(root, [localTranscript(path, fullLine.replace('capabilities', 'packages'))], choice, baseline)).toMatchObject({ passed: false })
   })
 
   it('distinguishes retained SDK composition from first selection', async () => {
@@ -245,6 +332,29 @@ describe('agent eval harness', () => {
     const writeEvent = JSON.parse(configurationWrite()) as Record<string, unknown>
     const complete = recoveryEvents.map(event => JSON.stringify(event)).join('\n')
     expect(await selectedContractsGate(root, [`${complete}\n${configurationWrite()}`], names)).toMatchObject({ passed: true })
+
+    // OMP's equivalent single-line selector omits the second line number.
+    const goResponse = responses.get('@focused-spec/runner-go')!
+    const goLines = goResponse.trimEnd().split('\n')
+    const contentIndex = goLines.findIndex(line => line.includes('"content":'))
+    const lineNumber = contentIndex + 1
+    const fullLine = goLines[contentIndex]!
+    goLines[contentIndex] = fullLine.slice(0, 60) + '…'
+    const localPath = 'local://5.log:raw:' + lineNumber
+    const goCommand = 'focused-spec plugin-docs --package @focused-spec/runner-go --root "$PWD" --json'
+    const preview = goLines.join('\n') + '\n\n[Some lines truncated to 768 bytes. Use ' + localPath + '-' + lineNumber + ' to read line ' + lineNumber + ' whole]'
+    const withLocalRead = (path: string, value: string) => [
+      contractTranscript(goCommand, preview),
+      JSON.stringify({ type: 'tool_execution_start', toolName: 'read', toolCallId: 'local-doc', args: { path } }),
+      JSON.stringify({ type: 'tool_execution_end', toolName: 'read', toolCallId: 'local-doc', result: { content: [{ type: 'text', text: value }] } }),
+      configurationWrite(),
+    ].join('\n')
+    const checkLocalRead = (path: string, value: string) => selectedContractsGate(root, [withLocalRead(path, value)], ['@focused-spec/runner-go'])
+    expect(await checkLocalRead(localPath, fullLine)).toMatchObject({ passed: true })
+    expect(await checkLocalRead(localPath + '-' + lineNumber, fullLine)).toMatchObject({ passed: true })
+    expect(await checkLocalRead(localPath + '0', fullLine)).toMatchObject({ passed: false })
+    expect(await checkLocalRead(localPath.replace('5.log', '4.log'), fullLine)).toMatchObject({ passed: false })
+    expect(await checkLocalRead(localPath, fullLine.replace('pytest', 'stale') + ' ' + fullLine.trim())).toMatchObject({ passed: false })
 
     const pytestRead = recoveryEvents.findIndex(event => event.type === 'tool_execution_start' && event.toolCallId === 'pytest-document')
     const premature = [...recoveryEvents.slice(0, pytestRead), writeEvent, ...recoveryEvents.slice(pytestRead)]

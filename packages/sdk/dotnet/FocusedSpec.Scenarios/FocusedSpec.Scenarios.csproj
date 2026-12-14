@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <PackageId>FocusedSpec.Scenarios</PackageId>
-    <Version>0.11.0</Version>
+    <Version>0.12.0</Version>
     <Description>Independent typed Given/When/Expect scenario execution.</Description>
     <RepositoryUrl>https://github.com/bamanoz/focused-spec</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

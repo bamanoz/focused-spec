@@ -14,7 +14,7 @@ focused-spec list [--root <path>] [--config <path>] [--scope <name>] [--scenario
 focused-spec show <id> [--root <path>] [--config <path>] [--scope <name>] [--json]
 focused-spec plugin-docs (--format <id> | --runner <id> | --package <specifier>) [--root <path>] [--config <path>] [--json]
 focused-spec instructions [--protocol <version>] [--topic workflow|review|author-revise|upgrade|verify|integration|formats|runners] [--json]
-focused-spec init [path] [--tools <comma-separated IDs>] [--dry-run] [--json] [--replace] [--no-animation]
+focused-spec init [path] [--tools <comma-separated IDs|auto>] [--dry-run] [--json] [--replace] [--no-animation]
 ```
 
 Scope names are path-safe single fragments. The CLI preserves the selected name exactly; it never treats it as a glob or path.
@@ -102,7 +102,7 @@ Unavailable packages, registrations or documents; invalid configuration required
 
 ## Agent initialization
 
-`init` copies package-owned integration into the canonical explicitly named existing project directory, or cwd. Only explicit `minimax-code` selection additionally authorizes its global home skill. It does not search for an ancestor, download skills, install dependencies, load evidence configuration, or depend on OpenSpec. The fixed catalog below is audited against published OpenSpec 1.14.1: 50 canonical targets, 34 native wrappers, 16 skills-only targets. `~` denotes the existing canonical home root; all other paths are project-relative.
+`init` copies package-owned integration into the canonical explicitly named existing project directory, or cwd. Only explicit `minimax-code` selection additionally authorizes its global home skill. The host-independent `auto` selector scans declared project-local detection paths and installs detected local integrations; when none are present it falls back to the shared `.agents/skills/focused-spec/SKILL.md` loader. It does not search for an ancestor, download skills, install dependencies, load evidence configuration, or depend on OpenSpec. The fixed catalog below is audited against published OpenSpec 1.14.1: 50 canonical targets, 34 native wrappers, 16 skills-only targets. `~` denotes the existing canonical home root; all other paths are project-relative.
 
 | ID | Loader destination | Native wrapper destination |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ Unavailable packages, registrations or documents; invalid configuration required
 | `zcode` | `.zcode/skills/focused-spec/SKILL.md` | `.zcode/commands/focused-spec.md` |
 | `agents` | `.agents/skills/focused-spec/SKILL.md` | skills only |
 
-`--tools` trims comma-separated IDs and deduplicates IDs and shared destinations. Empty/unknown IDs, missing values, duplicate/unknown options, and extra paths fail before writing. There are no `all` or `none` aliases. Omitting `--tools` opens a compact welcome in ordinary terminal scrollback only with TTY input/output, without `--json` or CI. Press Enter to move from the animated logo and installation summary to a separate picker. There, type to search target IDs, use arrows to move, Space to toggle, Backspace to edit the filter, Enter to review, then Y to authorize writes separately. Detected directories are unselected suggestions. Esc clears a nonempty filter, then cancels; Ctrl-C or EOF cancels immediately. Empty selection cannot proceed. Explicit `--tools` bypasses all interactive screens even on a terminal.
+`--tools` trims comma-separated IDs, accepts the host-independent `auto` selector, and deduplicates IDs and shared destinations. `auto` checks only declared project-local detection paths, never home targets; an empty detection result selects `agents`. Empty/unknown IDs, missing values, duplicate/unknown options, and extra paths fail before writing. There are no `all` or `none` aliases. Omitting `--tools` opens a compact welcome in ordinary terminal scrollback only with TTY input/output, without `--json` or CI. Press Enter to move from the animated logo and installation summary to a separate picker. There, type to search target IDs, use arrows to move, Space to toggle, Backspace to edit the filter, Enter to review, then Y to authorize writes separately. Detected directories are unselected suggestions. Esc clears a nonempty filter, then cancels; Ctrl-C or EOF cancels immediately. Empty selection cannot proceed. Explicit `--tools` remains deterministic.
 
 `windsurf` normalizes to `devin` before deduplication/reporting and writes only `.devin`; existing `.windsurf` content is untouched. Amp, Antigravity, Codex, GSD, Zed and agents share one identical `.agents/skills` loader. Antigravity additionally receives its workflow; Codex gets no `.codex` prompt. The interactive picker labels MiniMax as global-only. On selection, the picker collapses; a compact review groups exact canonical home and project paths under plain-language headings for new, already present, replacement and conflicting files, with muted paths rather than uppercase action codes. Scroll to the end of a longer review before confirming; conflicts block writes unless `--replace` was explicitly passed. After confirmation, the review collapses to a concise setup result and native agent entrypoints rather than repeating every file action. The scripted path retains its detailed per-file action output.
 
@@ -185,7 +185,7 @@ After a valid invocation, `--json` emits one installation-result document on std
 
 `root` is the canonical project root, or null if its resolution fails; `tools` contains normalized distinct canonical IDs. Project file/error paths are project-relative; MiniMax file/error paths are canonical absolute home paths (an unavailable home is reported using its requested absolute destination). Actions are `install`, `unchanged`, `replace`, or `conflict`. `applied` is true only for completed writes, never unchanged/previewed files, and remains truthful after later I/O failures. Errors are `{ "path"?: "<destination>", "message": "<diagnostic>" }`; unsafe destinations may lack a file action. Help stays human-readable with `--json` and does not probe project/home integrations.
 
-Argument parsing and required noninteractive target selection happen before installation starts. Invalid options, duplicate options, extra paths, or a JSON/noninteractive/CI invocation without `--tools` are invocation failures: they exit 1 with empty stdout and perform no integration write. In JSON mode, stderr is the shared `invalid_arguments` object pointing to `focused-spec init --help`; human mode prints the diagnostic and help pointer. They are not installation reports. Once invocation is valid, installation failures continue to return the stdout report above, including truthful completed writes and errors.
+Argument parsing and required noninteractive target selection happen before installation starts. Invalid options, duplicate options, extra paths, or a JSON/noninteractive/CI invocation without `--tools` are invocation failures: they exit 1 with empty stdout and perform no integration write. `--tools auto` is an explicit valid noninteractive selector and reports its resolved canonical target IDs. In JSON mode, stderr is the shared `invalid_arguments` object pointing to `focused-spec init --help`; human mode prints the diagnostic and help pointer. They are not installation reports. Once invocation is valid, installation failures continue to return the stdout report above, including truthful completed writes and errors.
 
 ```sh
 npx focused-spec init --no-animation
@@ -193,6 +193,7 @@ npx focused-spec init --tools oh-my-pi,claude
 npx focused-spec init ../project --tools codex --dry-run --json
 npx focused-spec init --tools claude --replace
 npx focused-spec init --tools minimax-code --dry-run --json
+npx focused-spec init --tools auto --dry-run --json
 ```
 
 ## Package-owned agent guidance
@@ -207,7 +208,7 @@ For example, from a project-pinned installation:
 ./node_modules/.bin/focused-spec instructions --protocol 1 --topic integration --json
 ```
 
-The workflow routes each operation to its focused topic, absent or explicitly reconsidered integration to `integration`, and incompatible setups to `upgrade`. Guidance retrieval does not authorize installation, configuration or migration.
+The workflow routes each operation to its focused topic, absent or explicitly reconsidered integration to `integration`, and incompatible setups to `upgrade`. The integration topic describes the human architecture decision before package selection. Neither retrieving guidance nor choosing an architecture authorizes installation, configuration or migration.
 
 The router owns the common plugin-document acquisition and provenance procedure. `author-revise` owns complete authoring approval and identity/evidence reconciliation; `verify` owns application-observation, sensitivity/restoration and executed lifecycle procedures. Other topics retain their operation-specific checks and request `verify` only when authorized execution is needed; read-only review does not acquire it merely to finish a review. The eight-topic interface and verification policy are unchanged.
 

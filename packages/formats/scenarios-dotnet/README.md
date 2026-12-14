@@ -10,7 +10,7 @@ Install the selected CLI packages from npm in the consuming project. The format 
 npm install --save-dev focused-spec @focused-spec/format-scenarios-dotnet @focused-spec/runner-scenarios-dotnet
 ```
 
-Install the independent `FocusedSpec.Scenarios` SDK using its [GitHub Release/local feed procedure](https://github.com/bamanoz/focused-spec/blob/v0.11.0/docs/guides/install.md#net-sdk-from-github-releases), not NuGet.org. For source development, the installation guide documents building local plugins with .NET SDK 9+ and the separate `build:dotnet` parser step.
+Install the independent `FocusedSpec.Scenarios` SDK using its [GitHub Release/local feed procedure](https://github.com/bamanoz/focused-spec/blob/v0.12.0/docs/guides/install.md#net-sdk-from-github-releases), not NuGet.org. For source development, the installation guide documents building local plugins with .NET SDK 9+ and the separate `build:dotnet` parser step.
 
 ```yaml
 version: 5

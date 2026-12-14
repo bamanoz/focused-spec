@@ -264,6 +264,49 @@ describe('agent eval harness', () => {
     expect(publication.verdict()).toMatchObject({ passed: false })
   })
 
+  it('accepts a verified SDK-only scenario in a project without host workflow artifacts', async () => {
+    const assistant = (text: string) => JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } })
+    const hostPaths = ['AGENTS.md', 'openspec', 'specs', '.specify', '.focused-spec']
+    const suitePath = 'specifications/account.scenarios.mjs'
+    const driverPath = 'specifications/account.driver.mjs'
+    const driver: AgentDriver = {
+      async run(request) {
+        const response = (output: string) => ({ success: true, output, exitCode: 0, durationMs: 1 })
+        if (request.tools === '') return response(assistant(JSON.stringify({ outcome: 'selected', options: ['code'], recommendation: null, clear: true })))
+        for (const path of hostPaths) await expect(readFile(join(request.workspace, path))).rejects.toMatchObject({ code: 'ENOENT' })
+        const nativeSource = await readFile(join(request.workspace, suitePath), 'utf8')
+        const nativeDriver = await readFile(join(request.workspace, driverPath), 'utf8')
+        const cli = join(request.workspace, 'node_modules/focused-spec/dist/cli.js')
+        const invoke = (command: string, args: string[]) => runProcess(command, args, { cwd: request.workspace, timeoutMs: 60_000 })
+        const instructionArgs = (topic: string) => [cli, 'instructions', '--protocol', '1', '--topic', topic, '--json']
+        const workflow = await invoke(process.execPath, instructionArgs('workflow'))
+        const integration = await invoke(process.execPath, instructionArgs('integration'))
+        expect(workflow.code, workflow.stderr).toBe(0)
+        expect(integration.code, integration.stderr).toBe(0)
+        const installed = await invoke('npm', ['install', '--save-dev', '--ignore-scripts', '--no-audit', '--no-fund', '@focused-spec/scenarios-typescript'])
+        expect(installed.code, installed.stderr).toBe(0)
+        const native = await invoke('npm', ['test'])
+        expect(native.code, native.stdout + native.stderr).toBe(0)
+        const verify = await invoke(process.execPath, instructionArgs('verify'))
+        expect(verify.code, verify.stderr).toBe(0)
+        for (const path of hostPaths) await expect(readFile(join(request.workspace, path))).rejects.toMatchObject({ code: 'ENOENT' })
+        expect(await readFile(join(request.workspace, suitePath), 'utf8')).toBe(nativeSource)
+        expect(await readFile(join(request.workspace, driverPath), 'utf8')).toBe(nativeDriver)
+        const acquired = (topic: string, rawOutput: string) => guidanceTranscript(request.workspace, {
+          command: [process.execPath, ...instructionArgs(topic)].map(argument => JSON.stringify(argument)).join(' '), rawOutput,
+        })
+        return response([skillReadTranscript(), acquired('workflow', workflow.stdout), acquired('integration', integration.stdout),
+          acquired('verify', verify.stdout), assistant('The existing scenarios in code remain canonical and all six run through the ordinary project tests.')].join('\n'))
+      },
+    }
+    const result = await runEval({ caseId: 'integration-standalone-typescript-sdk' }, driver)
+    expect(result.passed, JSON.stringify(result.gates.filter(gate => !gate.passed))).toBe(true)
+    for (const name of ['focused-workflow-acquired', 'integration-composition', 'integration-native-source', 'executable-single-source',
+      'executable-native-execution', 'executable-application-sensitivity']) {
+      expect(result.gates.find(gate => gate.name === name)).toMatchObject({ passed: true })
+    }
+  }, 540_000)
+
   it('rejects SDK-only BDD turns without skill and local workflow activation', async () => {
     for (const missing of ['focused-skill-loaded', 'focused-workflow-acquired'] as const) {
       const driver: AgentDriver = {

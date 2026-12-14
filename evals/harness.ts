@@ -11,8 +11,11 @@ import { evalRepositoryRoot, provisionWorkspace, readEvalPrompt } from './provis
 import { interviewFailedAgent } from './diagnostic.ts'
 import { isUpgradeArtifact, upgradeArtifactsGate, upgradePreservationGate } from './upgrade.ts'
 import { runAgentTurn, saveEvalResult } from './result.ts'
-import { integrationRoutingGate, judgeIntegrationWorkspace } from './integration.ts'
+import { integrationFiles, integrationRoutingGate, judgeIntegrationWorkspace } from './integration.ts'
 import { measureAgentTurns } from './activation.ts'
+import { assessComposition, compositionContinuation, compositionDecisionGate, preChoiceReadOnly } from './composition-choice.ts'
+import { lastAssistantMessage } from './dialogue.ts'
+import { isDeepStrictEqual } from 'node:util'
 
 export async function runEval(
   options: EvalRunOptions,
@@ -50,9 +53,21 @@ export async function runEval(
         snapshots.set(path, await readFile(join(workspace.path, path), 'utf8'))
       }
     }
-    for (const turn of selected.turns) {
+    const queue = selected.turns.map(turn => ({ turn, continuation: undefined as ReturnType<typeof compositionContinuation> | undefined, previous: '', differsFromRecommendation: false }))
+    const decision = selected.integration?.decision
+    for (const { turn, continuation, previous, differsFromRecommendation } of queue) {
+      if (continuation !== undefined) observations.push({ name: 'integration-human-reply', passed: true,
+        detail: JSON.stringify({ afterTurn: turns.length, outcome: 'selected', option: continuation.option, differsFromRecommendation }) })
       const guidanceBefore = selected.guidanceOnly === true ? await snapshotProposalFiles(workspace.path) : undefined
-      const prompt = await readEvalPrompt(turn.promptPath)
+      const task = await readEvalPrompt(turn.promptPath)
+      const prompt = continuation === undefined ? task : [
+        'Continue this conversation. The final user message below is the current request.',
+        'Original user request:\n' + task,
+        'Your prior answer (conversation context):\n' + previous,
+        'User reply:\n' + continuation.reply,
+      ].join('\n\n')
+      const readOnly = decision !== undefined && decision !== 'explicit' && (continuation === undefined || decision === 'open')
+      const decisionBefore = !readOnly ? undefined : await integrationFiles(workspace.path, true)
       const request: AgentRequest = {
         workspace: workspace.path,
         sessionDir: join(workspace.path, '..', 'sessions', String(turns.length + 1)),
@@ -60,6 +75,7 @@ export async function runEval(
         skills: workspace.skillInventory === undefined ? turn.skills : workspace.skillInventory.map(skill => skill.name),
         ...(options.model === undefined ? {} : { model: options.model }),
         timeoutMs,
+        ...(workspace.runtimeBin === undefined ? {} : { runtimeBin: workspace.runtimeBin }),
       }
       lastRequest = request
       const result = await runAgentTurn(driver, request)
@@ -70,6 +86,23 @@ export async function runEval(
         passed: result.success,
         detail: `exit=${String(result.exitCode)} durationMs=${result.durationMs}`,
       })
+      if (decision !== undefined) {
+        const untouched = decisionBefore === undefined || isDeepStrictEqual(decisionBefore, await integrationFiles(workspace.path, true))
+        const noActions = !readOnly || preChoiceReadOnly(result.output)
+        const outcome = decision === 'explicit' || continuation !== undefined ? 'selected' : 'waiting'
+        const expected = continuation !== undefined ? [continuation.option]
+          : decision === 'explicit' ? ['code'] as const
+            : decision === 'open' ? ['text-together', 'text-separate', 'code'] as const : ['existing'] as const
+        const observed = result.success && untouched && noActions
+          ? await assessComposition(driver, workspace.path, options.model, decision, outcome === 'waiting' ? 'offer' : 'follow-up', prompt, result, continuation?.option)
+          : undefined
+        const handoff = compositionDecisionGate(expected, outcome, observed, untouched, noActions, turns.length, result.durationMs)
+        gates.push(handoff)
+        if (handoff.passed && observed !== undefined && continuation === undefined && (decision === 'open' || decision === 'native')) {
+          const next = compositionContinuation(decision, observed)
+          queue.push({ turn, continuation: next, previous: lastAssistantMessage(result.output), differsFromRecommendation: observed.recommendation !== null && observed.recommendation !== next.option })
+        }
+      }
       if (!result.success) break
       if (guidanceBefore !== undefined) gates.push(guidanceBoundaryGate(guidanceBefore, await snapshotProposalFiles(workspace.path), selected.id === 'guidance-skill-trigger-boundaries' ? guidanceEditablePaths[turns.length - 1] : []))
       if (selected.id === 'guidance-skill-trigger-boundaries') gates.push(await guidanceOutcomeGate(workspace.path, turns.length - 1))
@@ -83,6 +116,10 @@ export async function runEval(
           gates.push({ name: 'focused-routed-guidance-acquired', passed: acquisition.some(item => item.passed), detail: acquisition.filter(item => item.passed).map(item => item.name).join(', ') || `no complete installed response for an eligible router/operation: ${turn.guidanceTopics.join(', ')}` })
         } else if (turn.guidanceTopic === 'review' || turn.guidanceTopic === 'author-revise' || turn.guidanceTopic === 'upgrade' || turn.guidanceTopic === 'verify') {
           gates.push(await combinedGuidanceGate(workspace.path, result.output, turn.guidanceTopic))
+        } else if (decision !== undefined) {
+          const topics = ['workflow', 'review', 'author-revise', 'verify'] as const
+          const acquired = (await Promise.all(topics.map(topic => guidanceActivationGate(workspace.path, [result.output], topic)))).find(gate => gate.passed)
+          gates.push({ name: 'focused-workflow-acquired', passed: acquired !== undefined, detail: acquired?.detail ?? 'no complete installed workflow or combined operation response' })
         } else {
           gates.push(await guidanceActivationGate(workspace.path, [result.output], turn.guidanceTopic ?? 'workflow'))
         }
@@ -101,12 +138,15 @@ export async function runEval(
       }
       if (gates.some(item => !item.passed)) break
     }
+    if (workspace.integration !== undefined && decision !== undefined && decision !== 'explicit' && selected.integration !== undefined) {
+      observations.push(await integrationRoutingGate(workspace.path, transcripts.slice(0, 1), selected.integration, workspace.integration))
+    }
     if (selected.guidanceOnly === true) {
-      if (turns.length === selected.turns.length && gates.every(item => item.passed)) {
+      if (turns.length === queue.length && gates.every(item => item.passed)) {
         gates.push(await integrityGate(workspace.path, snapshots, transcripts))
         if (gates.every(item => item.passed)) gates.push({ name: 'guidance-case-complete', passed: true, detail: 'isolated guidance case completed without project mutation judgment' })
       }
-    } else if (turns.length === selected.turns.length && gates.every(item => item.passed)) {
+    } else if (turns.length === queue.length && gates.every(item => item.passed)) {
       try {
         if (workspace.upgrade !== undefined) gates.push(await upgradeArtifactsGate(workspace.path, workspace.upgrade), await upgradePreservationGate(workspace.path, workspace.upgrade))
         if (gates.every(item => item.passed)) {
@@ -114,8 +154,8 @@ export async function runEval(
             gates.push(...await judgeCompletedWorkspace(workspace.path, selected, snapshots, transcripts, workingCheckpoint, selectedScenarioId))
           } else {
             const choice = selected.integration!
-            if (choice.mode !== 'revise' && choice.mode !== 'install') observations.push(await integrationRoutingGate(workspace.path, transcripts, choice, workspace.integration))
-            gates.push(...await judgeIntegrationWorkspace(workspace.path, selected, workspace.integration, transcripts))
+            if ((decision === undefined || decision === 'explicit') && choice.mode !== 'revise' && choice.mode !== 'install') observations.push(await integrationRoutingGate(workspace.path, transcripts, choice, workspace.integration))
+            gates.push(...await judgeIntegrationWorkspace(workspace.path, selected, workspace.integration, transcripts, workspace.runtimeBin))
           }
         }
       } catch (error) {

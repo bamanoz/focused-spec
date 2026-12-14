@@ -29,6 +29,15 @@ const FULL_SKILL_ROUTING: EvalCase = {
 
 export const EVAL_CASES: readonly EvalCase[] = [
   ...([
+    ['open', 'inline', 'Present compatible architecture options, then plan the human-selected option without writes.'],
+    ['sole', 'spec-kit', 'Explain and confirm a sole way to attach evidence while preserving native requirements.'],
+  ] as const).map(([decision, source, description]) => ({
+    id: 'integration-architecture-' + decision, description,
+    source: 'files' as const, integration: { source, mode: 'recommend' as const, cli: false, decision },
+    turns: [{ promptPath: 'cases/integration-architecture/' + decision + '.md', skills: FOCUSED }],
+    expectedEvidenceCount: 0, expectedSelectorFragments: [],
+  })),
+  ...([
     ['integration-native-openspec', 'openspec', 'integrate', true, 'integration-native/openspec.md'],
     ['integration-native-spec-kit', 'spec-kit', 'integrate', true, 'integration-native/spec-kit.md'],
     ['integration-standalone-inline', 'inline', 'integrate', true, 'integration-standalone/inline.md'],
@@ -51,7 +60,10 @@ export const EVAL_CASES: readonly EvalCase[] = [
         : mode === 'revise'
           ? `Review the existing ${source} scenario, clarify only if necessary, and verify its exact evidence and application-regression sensitivity while preserving representation, identity, evidence ownership and configuration.`
           : `${mode} ${source} composition with ${cli ? 'CLI' : 'independent'} execution and independently judged side effects.`,
-    source: 'files' as const, integration: { source, mode, cli },
+    source: 'files' as const, integration: { source, mode, cli,
+      ...(source === 'openspec' || source === 'spec-kit' ? { decision: 'native' as const }
+        : id === 'integration-standalone-typescript-sdk' ? { decision: 'explicit' as const } : {}),
+    },
     turns: [{ promptPath: `cases/${prompt}`, skills: FOCUSED }],
     expectedEvidenceCount: 0, expectedSelectorFragments: [],
   })), 

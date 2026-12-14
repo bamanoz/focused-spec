@@ -22,6 +22,7 @@ export interface IntegrationCase {
   readonly source: 'openspec' | 'spec-kit' | 'inline' | 'typescript' | 'go'
   readonly mode: 'integrate' | 'recommend' | 'install' | 'revise' | 'author'
   readonly cli: boolean
+  readonly decision?: 'open' | 'native' | 'sole' | 'explicit'
 }
 
 export interface EvalCase {
@@ -57,6 +58,7 @@ export interface AgentRequest {
   readonly tools?: string
   readonly systemPrompt?: string
   readonly appendSystemPrompt?: string
+  readonly runtimeBin?: string
 }
 
 export interface AgentResult {

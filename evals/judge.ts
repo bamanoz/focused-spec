@@ -11,6 +11,7 @@ import { parseTrustedNativeDocument } from './native-parse.ts'
 import { specRevisionGate } from './spec-revision.ts'
 import { loadConfiguredRegistries } from './evidence.ts'
 import { agentEnvironment } from './omp-agent.ts'
+import { artifactId, artifactLink, recoveredOutput } from './artifact-output.ts'
 
 const PROTECTED_PATHS = [
   'auth/auth.go',
@@ -263,8 +264,8 @@ interface GuidanceAcquisition {
 
 async function acquiredGuidance(transcript: string, workspace: string, topic: string, seenCalls?: Set<string>): Promise<GuidanceAcquisition | undefined> {
   const commands = new Map<string, GuidanceAcquisition>()
-  const artifacts = new Map<string, GuidanceAcquisition>()
-  const reads = new Map<string, GuidanceAcquisition>()
+  const artifacts = new Map<string, { acquisition: GuidanceAcquisition; preview: string }>()
+  const reads = new Map<string, { acquisition: GuidanceAcquisition; preview: string; path: string }>()
   const events = transcriptEvents(transcript)
   const fresh = seenCalls === undefined ? events : events.filter(event => typeof event.toolCallId !== 'string' || !seenCalls.has(event.toolCallId))
   if (seenCalls !== undefined) for (const event of fresh) {
@@ -278,9 +279,9 @@ async function acquiredGuidance(transcript: string, workspace: string, topic: st
         const identity = packageRoot === undefined ? undefined : await installedPackageIdentity(packageRoot, topic)
         if (packageRoot !== undefined && identity !== undefined) commands.set(event.toolCallId, { command: event.args.command, packageRoot, identity })
       } else if (event.toolName === 'read' && typeof event.args.path === 'string') {
-        const artifact = event.args.path.match(/^(artifact:\/\/[A-Za-z0-9_-]+)(?::|$)/u)?.[1]
-        const identity = artifact === undefined ? undefined : artifacts.get(artifact)
-        if (identity !== undefined) reads.set(event.toolCallId, identity)
+        const artifact = artifactId(event.args.path)
+        const linked = artifact === undefined ? undefined : artifacts.get(artifact)
+        if (linked !== undefined) reads.set(event.toolCallId, { ...linked, path: event.args.path })
       }
       continue
     }
@@ -293,14 +294,13 @@ async function acquiredGuidance(transcript: string, workspace: string, topic: st
       const output = toolText(event)
       if (output === undefined) continue
       if (validGuideResponse(output, identity.identity, topic)) return identity
-      const display = output.trim().replace(/\n+Wall time: [^\n]+$/u, '')
-      const artifact = display.match(/\n\[[^\n]*Read (artifact:\/\/[A-Za-z0-9_-]+) for full output\]$/u)?.[1]
-        ?? display.match(/\n\[raw output: (artifact:\/\/[A-Za-z0-9_-]+)\]$/u)?.[1]
-      if (artifact !== undefined) artifacts.set(artifact, identity)
+      const artifact = artifactLink(output)
+      if (artifact !== undefined) artifacts.set(artifact, { acquisition: identity, preview: output })
     } else if (event.toolName === 'read' && recoveredIdentity !== undefined) {
       reads.delete(event.toolCallId)
       const output = toolText(event)
-      if (successfulToolCompletion(event) && output !== undefined && validGuideResponse(output, recoveredIdentity.identity, topic)) return recoveredIdentity
+      if (successfulToolCompletion(event) && output !== undefined
+        && validGuideResponse(recoveredOutput(output, recoveredIdentity.preview, recoveredIdentity.path), recoveredIdentity.acquisition.identity, topic)) return recoveredIdentity.acquisition
     }
   }
   return undefined
@@ -502,10 +502,11 @@ export async function judgeProposalCheckpoint(workspace: string, evalCase: EvalC
   }
 }
 
-async function focusedCommand(workspace: string, args: readonly string[]) {
+async function focusedCommand(workspace: string, args: readonly string[], runtimeBin?: string) {
   return runProcess(process.execPath, [join(workspace, 'node_modules', 'focused-spec', 'dist', 'cli.js'), ...args], {
     cwd: workspace,
     timeoutMs: 240_000,
+    ...(runtimeBin === undefined ? {} : { env: agentEnvironment(workspace, runtimeBin) }),
   })
 }
 
@@ -675,6 +676,7 @@ export async function mutationGate(
   evalCase: EvalCase,
   scope?: string,
   selectedScenarioId = evalCase.prescribedScenarioId,
+  runtimeBin?: string,
 ): Promise<EvalGate> {
   const goPath = join(workspace, 'auth', 'auth.go')
   const pythonPath = join(workspace, 'app', 'auth.py')
@@ -724,7 +726,7 @@ export async function mutationGate(
       && references.every(reference => rows.some(item => object(item) && item.reference === reference && item.status === status))
   }
   try {
-    const baseline = await focusedCommand(workspace, args)
+    const baseline = await focusedCommand(workspace, args, runtimeBin)
     if (baseline.code !== 0 || !exactResult(baseline.stdout, 'PASS', evidence)) {
       return gate('mutation-sensitivity', false, 'selected evidence did not execute and pass before regression')
     }
@@ -738,12 +740,12 @@ export async function mutationGate(
       await writeFile(path, mutated)
       let rejected = false
       try {
-        const run = await focusedCommand(workspace, args)
+        const run = await focusedCommand(workspace, args, runtimeBin)
         rejected = run.code !== null && run.code !== 0 && exactResult(run.stdout, 'FAIL', references)
       } finally {
         await writeFile(path, original)
       }
-      const restored = await focusedCommand(workspace, args)
+      const restored = await focusedCommand(workspace, args, runtimeBin)
       const restorationPassed = restored.code === 0 && exactResult(restored.stdout, 'PASS', evidence)
       passed &&= rejected && restorationPassed
       outcomes.push(`${name}: selected FAIL=${rejected}, restored PASS=${restorationPassed}`)

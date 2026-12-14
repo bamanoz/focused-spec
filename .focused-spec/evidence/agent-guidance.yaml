@@ -69,3 +69,9 @@ scopes:
     agent.activation.editorial-only:
       evidence:
         - vitest::test/evals-activation.spec.ts::agent eval harness > exempts only editorial cleanup from per-turn skill and guidance activation
+    guidance.plugins.standalone-router:
+      evidence:
+        - vitest::test/package-guidance.spec.ts::package distribution > loads the shared skill and serves every guidance topic offline in a plain project
+    guidance.delivery.standalone:
+      evidence:
+        - vitest::test/package-guidance.spec.ts::package distribution > loads the shared skill and serves every guidance topic offline in a plain project

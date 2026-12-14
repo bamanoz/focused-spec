@@ -463,7 +463,7 @@ var AccountDriver = scenarios.Driver[*bank.Account,[]bank.Event,bank.Command,[]b
     await cp(join(repository, 'examples/scenarios/go'), root, { recursive: true, filter: path => !path.includes('node_modules') })
     await cp(join(repository, 'packages/sdk/go'), join(root, 'sdk'), { recursive: true })
     const template = await readFile(join(root, 'go.mod'), 'utf8')
-    const version = 'v0.11.0'
+    const version = 'v0.12.0'
     const stamped = template.replace('v0.0.0-COORDINATED', version)
     expect(stamped).not.toBe(template)
     expect(stamped).toContain(`require ${sdkModule} ${version}`)

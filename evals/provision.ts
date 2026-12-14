@@ -7,6 +7,7 @@ import { glob } from 'glob'
 import { parse } from 'yaml'
 import type { EvalCase, EvalResult } from './types.ts'
 import { runProcess } from './process.ts'
+import { agentEnvironment } from './omp-agent.ts'
 import { captureUpgradeBaseline, LEGACY_VERSION, serveUpgradeCandidate } from './upgrade.ts'
 import type { UpgradeBaseline } from './upgrade.ts'
 import { prepareIntegration } from './integration.ts'
@@ -155,7 +156,28 @@ async function prepareUpgrade(workspace: string, cache: string): Promise<{ basel
   return { baseline, close: registry.close }
 }
 
+export async function provisionIntegrationPython(directory: string, workspace: string): Promise<string> {
+  const venv = join(directory, 'python-runtime')
+  const bin = join(venv, process.platform === 'win32' ? 'Scripts' : 'bin')
+  const python = join(bin, process.platform === 'win32' ? 'python.exe' : 'python')
+  const run = async (label: string, command: string, args: string[], env?: NodeJS.ProcessEnv) => {
+    try {
+      const result = await runProcess(command, args, { cwd: workspace, timeoutMs: 120_000, ...(env === undefined ? {} : { env }) })
+      if (result.code !== 0) throw new Error(result.stderr || result.stdout || String(result.code))
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.trim() : String(error)
+      throw new Error(`integration Python fixture: ${label}: ${detail}`, { cause: error })
+    }
+  }
+  await run('create isolated environment', 'uv', ['venv', '--no-python-downloads', '--python', '>=3.11', venv])
+  await run('install pinned pytest', 'uv', ['pip', 'install', '--python', python, 'pytest==8.4.2'])
+  await run('collect fixture tests with the provisioned interpreter', python,
+    ['-B', '-m', 'pytest', '-p', 'no:cacheprovider', '--collect-only', '-q', 'tests/functional'], agentEnvironment(workspace, bin))
+  return bin
+}
+
 export interface ProvisionedWorkspace {
+  readonly runtimeBin?: string
   readonly path: string
   readonly upgrade?: UpgradeBaseline
   readonly integration?: IntegrationBaseline
@@ -187,6 +209,7 @@ export async function provisionWorkspace(
     await cp(join(evalRoot, 'fixtures', 'polyglot'), workspace, { recursive: true })
     if (evalCase.source === 'openspec') await cp(join(evalRoot, 'fixtures', 'openspec'), workspace, { recursive: true })
     if (evalCase.overlay !== undefined) await cp(join(evalRoot, evalCase.overlay), workspace, { recursive: true, force: true })
+    const runtimeBin = evalCase.integration?.decision === 'native' ? await provisionIntegrationPython(directory, workspace) : undefined
     const skills = evalCase.turns.flatMap(turn => [...turn.skills])
     if (evalCase.id === 'project-upgrade') upgrade = await prepareUpgrade(workspace, cache)
     else if (evalCase.integration !== undefined) integration = await prepareIntegration(workspace, cache, evalCase.integration, packLocalPackage)
@@ -199,7 +222,7 @@ export async function provisionWorkspace(
     await installSkills(workspace, skills, openspecSkillsDir ?? '')
     const skillInventory = evalCase.skillDiscovery === 'competing'
       ? await installCompetingSkills(workspace, competingSkillsDir!, skills) : undefined
-    return { path: workspace, cleanup, finish, ...(skillInventory === undefined ? {} : { skillInventory }), ...(upgrade === undefined ? {} : { upgrade: upgrade.baseline }), ...(integration === undefined ? {} : { integration: integration.baseline }) }
+    return { path: workspace, cleanup, finish, ...(runtimeBin === undefined ? {} : { runtimeBin }), ...(skillInventory === undefined ? {} : { skillInventory }), ...(upgrade === undefined ? {} : { upgrade: upgrade.baseline }), ...(integration === undefined ? {} : { integration: integration.baseline }) }
   } catch (error) {
     await cleanup()
     throw error

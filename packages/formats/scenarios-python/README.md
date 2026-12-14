@@ -11,7 +11,7 @@ npm install --save-dev focused-spec @focused-spec/format-scenarios-python @focus
 python3 -m pip install focused-spec-scenarios
 ```
 
-Use the same Python 3.11+ environment for execution. The [installation guide](https://github.com/bamanoz/focused-spec/blob/v0.11.0/docs/guides/install.md) also documents local built-package installation for source development. CLI plugins do not install or select the native SDK environment.
+Use the same Python 3.11+ environment for execution. The [installation guide](https://github.com/bamanoz/focused-spec/blob/v0.12.0/docs/guides/install.md) also documents local built-package installation for source development. CLI plugins do not install or select the native SDK environment.
 
 ```yaml
 version: 5
