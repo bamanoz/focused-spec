@@ -33,7 +33,7 @@ describe('official framework runners', () => {
   ] as const) {
     it(`executes only the selected Vitest target with a ${name}`, async () => {
       const root = await temporaryRoot('focused-spec-vitest-identity-')
-      await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
+      await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
       await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
       await writeFile(join(root, 'identity.spec.ts'), [
         "import { writeFileSync } from 'node:fs'",
@@ -91,7 +91,7 @@ describe('official framework runners', () => {
   it('reports exact Vitest outcomes', async () => {
     const root = await temporaryRoot('focused-spec-official-vitest-')
     await mkdir(join(root, 'test'))
-    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
     await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
     await writeFile(join(root, 'test/framework.spec.ts'), [
       "import { appendFileSync } from 'node:fs'",
@@ -138,7 +138,7 @@ describe('official framework runners', () => {
 
   it('retains the timeout cause and stack for a selected Vitest test', async () => {
     const root = await temporaryRoot('focused-spec-vitest-timeout-')
-    await symlink(resolve('node_modules'), join(root, 'node_modules'), 'dir')
+    await symlink(resolve('node_modules'), join(root, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')
     await writeFile(join(root, 'package.json'), '{"type":"module"}\n')
     await writeFile(join(root, 'timeout.spec.ts'), [
       "import { it } from 'vitest'",
