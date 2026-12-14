@@ -188,7 +188,7 @@ export default {
       tests.set(selected.name, target)
     }
 
-    const selected = await Promise.all([...files].map(async ([file, tests]) => ({ file: await realpath(file), names: [...tests.keys()] })))
+    const selected = await Promise.all([...files].map(async ([file, tests]) => ({ file: (await realpath(file)).split(sep).join('/'), names: [...tests.keys()] })))
     const execution = await executeWithReport(command, api, selected, request.cwd, request.signal)
     const report = execution.report
     if (!Array.isArray(report.testResults)) throw new Error('Vitest returned no execution results')
